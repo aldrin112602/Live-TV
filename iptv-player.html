@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LiveTV — Free IPTV Player</title>
+<script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- HLS.js for .m3u8 streams -->
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest/dist/hls.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --surface3: #222232;
+    --accent: #6c63ff;
+    --accent2: #ff6584;
+    --text: #f0eeff;
+    --text2: #9994cc;
+    --text3: #4a4870;
+    --green: #00e5a0;
+    --red: #ff4060;
+    --border: rgba(108,99,255,0.15);
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Grotesk', sans-serif;
+    height: 100vh;
+    overflow: hidden;
+  }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 2px; }
+  .scanline {
+    pointer-events: none;
+    position: fixed; inset: 0; z-index: 9999;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+  }
+  .glow-accent { box-shadow: 0 0 24px rgba(108,99,255,0.25); }
+  .channel-card {
+    transition: all 0.18s ease;
+    border: 1px solid var(--border);
+  }
+  .channel-card:hover {
+    border-color: rgba(108,99,255,0.5);
+    transform: translateY(-1px);
+    background: var(--surface2) !important;
+  }
+  .channel-card.active {
+    border-color: var(--accent) !important;
+    background: rgba(108,99,255,0.12) !important;
+  }
+  .pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    padding: 2px 8px;
+    border-radius: 20px;
+    text-transform: uppercase;
+  }
+  .live-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulse 1.4s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.7); }
+  }
+  video {
+    width: 100%; height: 100%;
+    background: #000;
+    object-fit: contain;
+  }
+  .cat-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .cat-btn.active {
+    background: var(--accent);
+    color: white;
+  }
+  .search-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.2s;
+    font-family: 'Space Grotesk', sans-serif;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .search-input::placeholder { color: var(--text3); }
+  .loading-bar {
+    height: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    animation: loadbar 1.2s ease-in-out infinite;
+  }
+  @keyframes loadbar {
+    0% { width: 0%; margin-left: 0; }
+    50% { width: 60%; margin-left: 20%; }
+    100% { width: 0%; margin-left: 100%; }
+  }
+  .flag { font-size: 18px; line-height: 1; }
+  .overlay-message {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.85);
+    gap: 12px;
+    text-align: center;
+  }
+  .tv-placeholder {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    height: 100%; gap: 16px;
+    color: var(--text3);
+  }
+  .vol-slider {
+    -webkit-appearance: none;
+    width: 80px; height: 3px;
+    background: var(--surface3);
+    outline: none; border-radius: 2px;
+    cursor: pointer;
+  }
+  .vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+  }
+  .source-toggle button {
+    font-size: 11px;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.05em;
+    padding: 4px 10px;
+    border-radius: 4px;
+    transition: all 0.15s;
+  }
+  .source-toggle button.active {
+    background: var(--accent);
+    color: white;
+  }
+  .proxy-bar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 16px;
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .proxy-bar.ok { background: rgba(0,229,160,0.06); border-color: rgba(0,229,160,0.2); }
+  .proxy-bar.err { background: rgba(255,64,96,0.06); border-color: rgba(255,64,96,0.2); }
+  .proxy-bar.checking { background: rgba(108,99,255,0.06); }
+  .proxy-toggle {
+    position: relative; display: inline-block;
+    width: 36px; height: 20px; cursor: pointer; flex-shrink: 0;
+  }
+  .proxy-toggle input { opacity: 0; width: 0; height: 0; }
+  .proxy-slider {
+    position: absolute; inset: 0;
+    background: var(--surface3); border-radius: 20px;
+    transition: 0.2s;
+  }
+  .proxy-slider:before {
+    content: ''; position: absolute;
+    width: 14px; height: 14px; border-radius: 50%;
+    left: 3px; top: 3px;
+    background: var(--text3);
+    transition: 0.2s;
+  }
+  input:checked + .proxy-slider { background: var(--green); }
+  input:checked + .proxy-slider:before { transform: translateX(16px); background: #fff; }
+</style>
+</head>
+<body>
+
+<div class="scanline"></div>
+
+<div id="app" style="height:100vh; display:flex; flex-direction:column; overflow:hidden;">
+
+  <!-- TOP BAR -->
+  <div style="background:var(--surface); border-bottom:1px solid var(--border); padding:10px 16px; display:flex; align-items:center; gap:16px; flex-shrink:0;">
+    <div style="display:flex; align-items:center; gap:8px;">
+      <div style="width:28px;height:28px;border-radius:6px;background:var(--accent);display:flex;align-items:center;justify-content:center;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/></svg>
+      </div>
+      <span style="font-weight:700;font-size:17px;letter-spacing:-0.02em;">LiveTV</span>
+      <span style="color:var(--text3);font-size:12px;font-family:'JetBrains Mono',monospace;">IPTV</span>
+    </div>
+
+    <!-- Source Toggle -->
+    <div class="source-toggle" style="display:flex;gap:4px;background:var(--surface2);padding:3px;border-radius:6px;border:1px solid var(--border);">
+      <button :class="{active: source==='iptv-org'}" @click="switchSource('iptv-org')">iptv-org</button>
+      <button :class="{active: source==='free-tv'}" @click="switchSource('free-tv')">Free-TV</button>
+    </div>
+
+    <!-- Live indicator -->
+    <div v-if="currentChannel" style="display:flex;align-items:center;gap:6px;margin-left:auto;">
+      <div class="live-dot"></div>
+      <span style="font-size:12px;color:var(--green);font-family:'JetBrains Mono',monospace;font-weight:500;">LIVE</span>
+      <span style="font-size:13px;color:var(--text2);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ currentChannel.name }}</span>
+    </div>
+
+    <div v-if="loading && !currentChannel" style="margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--text2);font-size:12px;">
+      <svg style="animation:spin 1s linear infinite;width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+      Loading channels…
+    </div>
+
+    <div v-if="!loading" style="margin-left:auto;color:var(--text3);font-size:11px;font-family:'JetBrains Mono',monospace;">
+      {{ filteredChannels.length.toLocaleString() }} channels
+    </div>
+  </div>
+
+  <!-- Loading bar -->
+  <div v-if="loading" style="flex-shrink:0;overflow:hidden;">
+    <div class="loading-bar"></div>
+  </div>
+
+  <!-- Proxy status bar -->
+  <div :class="['proxy-bar', proxyStatus === 'ok' ? 'ok' : proxyStatus === 'error' ? 'err' : 'checking']">
+    <label class="proxy-toggle">
+      <input type="checkbox" v-model="useProxy" @change="onProxyToggle" />
+      <span class="proxy-slider"></span>
+    </label>
+    <span style="color:var(--text2);">CORS Proxy</span>
+    <span v-if="proxyStatus === 'checking'" style="color:var(--text3);">— checking localhost:8765…</span>
+    <span v-else-if="proxyStatus === 'ok'" style="color:var(--green);">● connected · localhost:8765</span>
+    <span v-else-if="proxyStatus === 'error'" style="color:var(--red);">✕ proxy not running</span>
+    <span v-else style="color:var(--text3);">— disabled</span>
+    <span style="margin-left:auto;color:var(--text3);font-size:10px;">
+      <span v-if="useProxy && proxyStatus !== 'ok'">run <code style="background:var(--surface2);padding:2px 6px;border-radius:3px;color:var(--text2);">node proxy.js</code> to fix CORS errors</span>
+      <span v-if="!useProxy">enable to fix "blocked by CORS policy" errors</span>
+    </span>
+  </div>
+
+  <!-- MAIN LAYOUT -->
+  <div style="flex:1;display:flex;overflow:hidden;">
+
+    <!-- SIDEBAR -->
+    <div style="width:320px;flex-shrink:0;display:flex;flex-direction:column;border-right:1px solid var(--border);background:var(--surface);overflow:hidden;">
+
+      <!-- Search -->
+      <div style="padding:10px 12px;border-bottom:1px solid var(--border);">
+        <div style="position:relative;">
+          <svg style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text3);width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <input class="search-input" v-model="search" placeholder="Search channels…" style="width:100%;padding:7px 10px 7px 32px;border-radius:8px;font-size:13px;" />
+        </div>
+      </div>
+
+      <!-- Category filter -->
+      <div style="padding:8px 12px;display:flex;gap:6px;overflow-x:auto;border-bottom:1px solid var(--border);flex-shrink:0;">
+        <button v-for="cat in categories" :key="cat"
+          :class="['cat-btn', selectedCategory===cat ? 'active' : '']"
+          @click="selectedCategory=cat"
+          style="border:1px solid var(--border);background:var(--surface2);color:var(--text2);padding:5px 10px;border-radius:5px;cursor:pointer;">
+          {{ cat }}
+        </button>
+      </div>
+
+      <!-- Country filter -->
+      <div style="padding:8px 12px;border-bottom:1px solid var(--border);flex-shrink:0;">
+        <select v-model="selectedCountry" style="width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:12px;font-family:'Space Grotesk',sans-serif;outline:none;cursor:pointer;">
+          <option value="">🌍 All countries</option>
+          <option v-for="c in countryList" :key="c.code" :value="c.code">{{ c.flag }} {{ c.name }}</option>
+        </select>
+      </div>
+
+      <!-- Error -->
+      <div v-if="error" style="padding:12px;background:rgba(255,64,96,0.1);border-bottom:1px solid rgba(255,64,96,0.2);">
+        <p style="font-size:12px;color:var(--red);">⚠ {{ error }}</p>
+      </div>
+
+      <!-- Channel list -->
+      <div style="flex:1;overflow-y:auto;padding:8px;" v-if="!loading">
+        <div v-if="filteredChannels.length === 0" style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">
+          No channels found
+        </div>
+
+        <div v-for="ch in visibleChannels" :key="ch._streamUrl"
+          class="channel-card"
+          :class="{active: currentChannel && currentChannel._streamUrl === ch._streamUrl}"
+          @click="playChannel(ch)"
+          style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:4px;background:var(--surface);">
+
+          <!-- Logo -->
+          <div style="width:36px;height:36px;flex-shrink:0;border-radius:6px;overflow:hidden;background:var(--surface2);display:flex;align-items:center;justify-content:center;">
+            <img v-if="ch.logo" :src="ch.logo" :alt="ch.name"
+              style="width:100%;height:100%;object-fit:contain;"
+              @error="$event.target.style.display='none'" />
+            <span v-else style="font-size:16px;">📺</span>
+          </div>
+
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);">{{ ch.name }}</div>
+            <div style="display:flex;align-items:center;gap:5px;margin-top:2px;">
+              <span class="pill" style="background:var(--surface3);color:var(--text3);">{{ ch.category || 'general' }}</span>
+              <span v-if="ch.country" style="font-size:11px;color:var(--text3);font-family:'JetBrains Mono',monospace;">{{ ch.country }}</span>
+            </div>
+          </div>
+
+          <div v-if="currentChannel && currentChannel._streamUrl === ch._streamUrl" style="flex-shrink:0;">
+            <div class="live-dot"></div>
+          </div>
+        </div>
+
+        <!-- Load more -->
+        <div v-if="filteredChannels.length > visibleCount" style="padding:10px;text-align:center;">
+          <button @click="visibleCount+=50"
+            style="background:var(--surface2);border:1px solid var(--border);color:var(--text2);padding:7px 20px;border-radius:6px;cursor:pointer;font-size:12px;font-family:'Space Grotesk',sans-serif;">
+            Load more ({{ filteredChannels.length - visibleCount }} remaining)
+          </button>
+        </div>
+      </div>
+
+      <!-- Skeleton loader -->
+      <div v-if="loading" style="padding:8px;flex:1;overflow:hidden;">
+        <div v-for="i in 12" :key="i" style="display:flex;align-items:center;gap:10px;padding:8px 10px;margin-bottom:4px;border-radius:8px;background:var(--surface2);animation:shimmer 1.5s infinite alternate;" :style="{animationDelay: (i*0.08)+'s'}">
+          <div style="width:36px;height:36px;border-radius:6px;background:var(--surface3);flex-shrink:0;"></div>
+          <div style="flex:1;">
+            <div style="height:12px;border-radius:3px;background:var(--surface3);width:70%;margin-bottom:6px;"></div>
+            <div style="height:10px;border-radius:3px;background:var(--surface3);width:40%;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PLAYER AREA -->
+    <div style="flex:1;display:flex;flex-direction:column;background:#050508;overflow:hidden;">
+
+      <!-- Video -->
+      <div style="flex:1;position:relative;min-height:0;">
+        <div v-if="!currentChannel" class="tv-placeholder">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" style="opacity:0.3"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/></svg>
+          <p style="font-size:14px;opacity:0.4;">Select a channel to watch</p>
+          <p style="font-size:11px;opacity:0.25;font-family:'JetBrains Mono',monospace;">{{ channels.length.toLocaleString() }} channels loaded</p>
+        </div>
+
+        <video v-show="currentChannel && !videoError" ref="videoEl" autoplay playsinline controls style="width:100%;height:100%;object-fit:contain;background:#000;"></video>
+
+        <div v-if="videoError" class="overlay-message">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <p style="color:var(--text);font-size:15px;font-weight:500;">Stream unavailable</p>
+          <p style="color:var(--text2);font-size:12px;">This channel may be offline or geo-blocked</p>
+          <button @click="tryNext" style="margin-top:8px;background:var(--accent);color:white;border:none;padding:8px 20px;border-radius:6px;cursor:pointer;font-family:'Space Grotesk',sans-serif;font-size:13px;">Try next channel ›</button>
+        </div>
+
+        <div v-if="buffering && !videoError" style="position:absolute;bottom:60px;left:50%;transform:translateX(-50%);">
+          <div style="background:rgba(0,0,0,0.7);padding:6px 16px;border-radius:20px;font-size:12px;color:var(--text2);display:flex;align-items:center;gap:8px;font-family:'JetBrains Mono',monospace;">
+            <svg style="animation:spin 1s linear infinite;width:12px;height:12px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+            Buffering…
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel info bar -->
+      <div v-if="currentChannel" style="background:var(--surface);border-top:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;gap:16px;flex-shrink:0;">
+        <img v-if="currentChannel.logo" :src="currentChannel.logo" style="width:32px;height:32px;object-fit:contain;border-radius:4px;" @error="$event.target.style.display='none'" />
+        <div>
+          <div style="font-size:15px;font-weight:600;">{{ currentChannel.name }}</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:1px;font-family:'JetBrains Mono',monospace;">{{ currentChannel.country || '' }} · {{ currentChannel.category || 'general' }}</div>
+        </div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
+          <button @click="toggleMute"
+            style="background:var(--surface2);border:1px solid var(--border);color:var(--text2);padding:6px 10px;border-radius:6px;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:12px;">
+            <svg v-if="!muted" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+            <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <input class="vol-slider" type="range" min="0" max="1" step="0.05" v-model="volume" @input="setVolume" />
+          <button @click="openInNewTab"
+            style="background:var(--surface2);border:1px solid var(--border);color:var(--text2);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px;font-family:'Space Grotesk',sans-serif;">
+            ↗ Open URL
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<style>
+@keyframes shimmer { from { opacity: 0.5; } to { opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+
+<script>
+const { createApp, ref, computed, watch, onMounted, nextTick } = Vue;
+
+const COUNTRY_NAMES = {
+  US:'United States',GB:'United Kingdom',DE:'Germany',FR:'France',ES:'Spain',IT:'Italy',
+  JP:'Japan',KR:'South Korea',CN:'China',IN:'India',BR:'Brazil',MX:'Mexico',
+  RU:'Russia',CA:'Canada',AU:'Australia',AR:'Argentina',TR:'Turkey',NL:'Netherlands',
+  PL:'Poland',SE:'Sweden',NO:'Norway',FI:'Finland',DK:'Denmark',CH:'Switzerland',
+  AT:'Austria',BE:'Belgium',PT:'Portugal',GR:'Greece',CZ:'Czech Republic',HU:'Hungary',
+  RO:'Romania',UA:'Ukraine',PH:'Philippines',ID:'Indonesia',TH:'Thailand',VN:'Vietnam',
+  MY:'Malaysia',SG:'Singapore',PK:'Pakistan',BD:'Bangladesh',EG:'Egypt',SA:'Saudi Arabia',
+  AE:'UAE',IL:'Israel',NG:'Nigeria',ZA:'South Africa',MA:'Morocco',KE:'Kenya',
+};
+
+function countryFlag(code) {
+  if (!code || code.length !== 2) return '🌐';
+  return String.fromCodePoint(...[...code.toUpperCase()].map(c => 0x1F1E6 - 65 + c.charCodeAt(0)));
+}
+
+createApp({
+  setup() {
+    const videoEl = ref(null);
+    const channels = ref([]);
+    const loading = ref(true);
+    const error = ref('');
+    const search = ref('');
+    const selectedCategory = ref('All');
+    const selectedCountry = ref('');
+    const currentChannel = ref(null);
+    const videoError = ref(false);
+    const buffering = ref(false);
+    const muted = ref(false);
+    const volume = ref(0.8);
+    const source = ref('iptv-org');
+    const visibleCount = ref(60);
+    const useProxy = ref(false);
+    const proxyStatus = ref('idle'); // idle | checking | ok | error
+    const PROXY = 'http://localhost:8765';
+    let hlsInstance = null;
+
+    function wrapProxy(url) {
+      if (!useProxy.value || proxyStatus.value !== 'ok') return url;
+      return PROXY + '/proxy?url=' + encodeURIComponent(url);
+    }
+
+    async function checkProxy() {
+      proxyStatus.value = 'checking';
+      try {
+        const res = await fetch(PROXY + '/health', { signal: AbortSignal.timeout(2500) });
+        const data = await res.json();
+        proxyStatus.value = data.status === 'ok' ? 'ok' : 'error';
+      } catch {
+        proxyStatus.value = 'error';
+      }
+    }
+
+    async function onProxyToggle() {
+      if (useProxy.value) {
+        await checkProxy();
+        if (currentChannel.value && proxyStatus.value === 'ok') playChannel(currentChannel.value);
+      } else {
+        proxyStatus.value = 'idle';
+        if (currentChannel.value) playChannel(currentChannel.value);
+      }
+    }
+
+    // --- DATA SOURCES ---
+    const SOURCES = {
+      'iptv-org': {
+        streams: 'https://iptv-org.github.io/api/streams.json',
+        channels: 'https://iptv-org.github.io/api/channels.json',
+      },
+      'free-tv': {
+        // Free-TV/IPTV uses a different structure — grab their index
+        playlist: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8',
+      }
+    };
+
+    async function loadIptvOrg() {
+      const [streamsRes, chansRes] = await Promise.all([
+        fetch(SOURCES['iptv-org'].streams),
+        fetch(SOURCES['iptv-org'].channels),
+      ]);
+      const streams = await streamsRes.json();
+      const chans = await chansRes.json();
+
+      // Build channel map
+      const chanMap = {};
+      for (const c of chans) chanMap[c.id] = c;
+
+      // Merge: one entry per stream, enrich with channel metadata
+      const merged = [];
+      for (const s of streams) {
+        if (!s.url) continue;
+        const meta = s.channel ? chanMap[s.channel] : null;
+        merged.push({
+          name: meta?.name || s.title || s.channel || 'Unknown',
+          logo: meta?.logo || null,
+          country: meta?.country || '',
+          category: (meta?.categories?.[0]) || 'general',
+          _streamUrl: s.url,
+          _channel: s.channel,
+        });
+      }
+      return merged;
+    }
+
+    async function loadFreeTV() {
+      const res = await fetch(SOURCES['free-tv'].playlist);
+      const text = await res.text();
+      return parseM3U(text);
+    }
+
+    function parseM3U(text) {
+      const lines = text.split('\n');
+      const result = [];
+      let current = null;
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (line.startsWith('#EXTINF')) {
+          current = { name: 'Unknown', logo: null, country: '', category: 'general', _streamUrl: '' };
+          // Parse tvg-logo
+          const logo = line.match(/tvg-logo="([^"]+)"/);
+          if (logo) current.logo = logo[1];
+          // Parse tvg-country
+          const country = line.match(/tvg-country="([^"]+)"/);
+          if (country) current.country = country[1].toUpperCase();
+          // Parse group-title
+          const group = line.match(/group-title="([^"]+)"/);
+          if (group) current.category = group[1].toLowerCase();
+          // Channel name (after last comma)
+          const nameMatch = line.match(/,(.+)$/);
+          if (nameMatch) current.name = nameMatch[1].trim();
+        } else if (line && !line.startsWith('#') && current) {
+          current._streamUrl = line;
+          result.push(current);
+          current = null;
+        }
+      }
+      return result;
+    }
+
+    async function loadChannels() {
+      loading.value = true;
+      error.value = '';
+      channels.value = [];
+      visibleCount.value = 60;
+      try {
+        const data = source.value === 'iptv-org' ? await loadIptvOrg() : await loadFreeTV();
+        channels.value = data;
+      } catch (e) {
+        error.value = 'Failed to load channels. Check your connection or try the other source.';
+        console.error(e);
+      } finally {
+        loading.value = false;
+      }
+    }
+
+    function switchSource(s) {
+      if (source.value === s) return;
+      source.value = s;
+      currentChannel.value = null;
+      stopStream();
+      loadChannels();
+    }
+
+    // --- FILTERS ---
+    const categories = computed(() => {
+      const cats = new Set(['All']);
+      for (const c of channels.value) if (c.category) cats.add(c.category);
+      return [...cats].slice(0, 14);
+    });
+
+    const countryList = computed(() => {
+      const set = new Set();
+      for (const c of channels.value) if (c.country && c.country.length === 2) set.add(c.country);
+      return [...set].sort().map(code => ({
+        code,
+        name: COUNTRY_NAMES[code] || code,
+        flag: countryFlag(code),
+      }));
+    });
+
+    const filteredChannels = computed(() => {
+      let list = channels.value;
+      if (selectedCategory.value !== 'All')
+        list = list.filter(c => c.category === selectedCategory.value);
+      if (selectedCountry.value)
+        list = list.filter(c => c.country === selectedCountry.value);
+      if (search.value.trim()) {
+        const q = search.value.toLowerCase();
+        list = list.filter(c => c.name.toLowerCase().includes(q));
+      }
+      return list;
+    });
+
+    const visibleChannels = computed(() => filteredChannels.value.slice(0, visibleCount.value));
+
+    // --- PLAYER ---
+    function stopStream() {
+      if (hlsInstance) {
+        hlsInstance.destroy();
+        hlsInstance = null;
+      }
+      if (videoEl.value) {
+        videoEl.value.src = '';
+        videoEl.value.load();
+      }
+    }
+
+    async function playChannel(ch) {
+      currentChannel.value = ch;
+      videoError.value = false;
+      buffering.value = true;
+      stopStream();
+      await nextTick();
+      const vid = videoEl.value;
+      if (!vid) return;
+      vid.volume = parseFloat(volume.value);
+      vid.muted = muted.value;
+      const url = wrapProxy(ch._streamUrl);
+
+      if (ch._streamUrl.includes('.m3u8') || Hls.isSupported() && ch._streamUrl.includes('m3u8')) {
+        hlsInstance = new Hls({
+          maxBufferLength: 20,
+          maxMaxBufferLength: 40,
+          enableWorker: true,
+          lowLatencyMode: true,
+          xhrSetup: (xhr) => { xhr.withCredentials = false; },
+        });
+        hlsInstance.loadSource(url);
+        hlsInstance.attachMedia(vid);
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+          vid.play().catch(() => {});
+        });
+        hlsInstance.on(Hls.Events.ERROR, (e, data) => {
+          if (data.fatal) videoError.value = true;
+        });
+      } else if (vid.canPlayType('application/vnd.apple.mpegurl')) {
+        vid.src = url;
+        vid.play().catch(() => { videoError.value = true; });
+      } else {
+        vid.src = url;
+        vid.play().catch(() => { videoError.value = true; });
+      }
+
+      vid.onwaiting = () => { buffering.value = true; };
+      vid.onplaying = () => { buffering.value = false; };
+      vid.oncanplay = () => { buffering.value = false; };
+      vid.onerror = () => { videoError.value = true; buffering.value = false; };
+    }
+
+    function tryNext() {
+      const list = filteredChannels.value;
+      const idx = currentChannel.value ? list.findIndex(c => c._streamUrl === currentChannel.value._streamUrl) : -1;
+      const next = list[idx + 1] || list[0];
+      if (next) playChannel(next);
+    }
+
+    function toggleMute() {
+      muted.value = !muted.value;
+      if (videoEl.value) videoEl.value.muted = muted.value;
+    }
+
+    function setVolume() {
+      if (videoEl.value) videoEl.value.volume = parseFloat(volume.value);
+    }
+
+    function openInNewTab() {
+      if (currentChannel.value) window.open(currentChannel.value._streamUrl, '_blank');
+    }
+
+    onMounted(loadChannels);
+
+    return {
+      videoEl, channels, loading, error, search, selectedCategory, selectedCountry,
+      currentChannel, videoError, buffering, muted, volume, source, visibleCount,
+      categories, countryList, filteredChannels, visibleChannels,
+      playChannel, tryNext, toggleMute, setVolume, openInNewTab, switchSource,
+      useProxy, proxyStatus, onProxyToggle,
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
